@@ -1,11 +1,14 @@
 import 'package:cyberpunk/core/theme/app_theme.dart';
+import 'package:cyberpunk/features/auth/data/auth_service.dart';
 import 'package:flutter/material.dart';
 import 'package:glassmorphism/glassmorphism.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class AddTaskDialog extends StatefulWidget {
-  const AddTaskDialog({super.key});
+  final String? projectId;
+
+  const AddTaskDialog({super.key, this.projectId});
 
   @override
   State<AddTaskDialog> createState() => _AddTaskDialogState();
@@ -222,8 +225,24 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
     setState(() => _isLoading = true);
 
     try {
+      // Get current user UUID from Firestore
+      final currentUser = AuthService().currentUser;
+      String? userUuid;
+      
+      if (currentUser != null) {
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .where('uid', isEqualTo: currentUser.uid)
+            .limit(1)
+            .get();
+
+        if (userDoc.docs.isNotEmpty) {
+          userUuid = userDoc.docs.first.data()['uuid'] as String?;
+        }
+      }
+
       // Add document to Firestore with audit logging
-      await FirebaseFirestore.instance.collection('tasks').add({
+      final taskData = <String, dynamic>{
         'title': _titleController.text.trim(),
         'description': _descController.text.trim(),
         'priority': _priority,
@@ -237,7 +256,20 @@ class _AddTaskDialogState extends State<AddTaskDialog> {
           }
         ], // Initialize with first status entry
         'tags': [], // Empty list for now
-      });
+        'assigneeName': 'Unassigned', // Default assignee name
+      };
+
+      // Add userId if available
+      if (userUuid != null) {
+        taskData['userId'] = userUuid;
+      }
+
+      // Add projectId if provided
+      if (widget.projectId != null) {
+        taskData['projectId'] = widget.projectId;
+      }
+
+      await FirebaseFirestore.instance.collection('tasks').add(taskData);
       
       if (mounted) {
         // Close dialog

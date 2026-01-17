@@ -12,6 +12,9 @@ class TaskModel {
   final DateTime? updatedAt; // Last update timestamp
   final List<Map<String, dynamic>> statusHistory; // Audit trail of status changes
   final int? timeSpent; // In seconds
+  final String? githubPullRequestUrl; // GitHub PR URL when moved to Review
+  final String? scoreJson; // JSON string containing score data
+  final String? userId; // User UUID who owns this task
 
   TaskModel({
     required this.id,
@@ -25,6 +28,9 @@ class TaskModel {
     this.updatedAt,
     required this.statusHistory,
     this.timeSpent,
+    this.githubPullRequestUrl,
+    this.scoreJson,
+    this.userId,
   });
 
   factory TaskModel.fromMap(Map<String, dynamic> data, String docId) {
@@ -53,6 +59,9 @@ class TaskModel {
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
       statusHistory: history,
       timeSpent: data['timeSpent'],
+      githubPullRequestUrl: data['githubPullRequestUrl'] as String?,
+      scoreJson: data['scoreJson'] as String?,
+      userId: data['userId'] as String?,
     );
   }
 
@@ -78,6 +87,9 @@ class TaskModel {
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
       'statusHistory': historyForFirestore,
       'timeSpent': timeSpent ?? 0,
+      'githubPullRequestUrl': githubPullRequestUrl,
+      'scoreJson': scoreJson,
+      'userId': userId,
     };
   }
 }

@@ -1,5 +1,6 @@
 import 'package:cyberpunk/core/theme/app_theme.dart';
 import 'package:cyberpunk/features/kanban/data/models/task_model.dart';
+import 'package:cyberpunk/features/kanban/presentation/widgets/github_pr_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:glassmorphism/glassmorphism.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,8 +8,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 class EditTaskDialog extends StatefulWidget {
   final TaskModel task;
+  final String? projectId; // Project ID for fetching repository
   
-  const EditTaskDialog({super.key, required this.task});
+  const EditTaskDialog({super.key, required this.task, this.projectId});
 
   @override
   State<EditTaskDialog> createState() => _EditTaskDialogState();
@@ -263,6 +265,43 @@ class _EditTaskDialogState extends State<EditTaskDialog> {
       return;
     }
 
+    // Check if status is being changed to "Review"
+    String? prId;
+    if (_status == 'Review' && _status != _originalStatus) {
+      // Fetch project's GitHub repository if projectId is available
+      String? githubRepository;
+      if (widget.projectId != null) {
+        try {
+          final projectDoc = await FirebaseFirestore.instance
+              .collection('projects')
+              .doc(widget.projectId)
+              .get();
+          
+          if (projectDoc.exists) {
+            final projectData = projectDoc.data();
+            githubRepository = projectData?['githubRepository'] as String?;
+          }
+        } catch (e) {
+          // If error fetching project, continue without repository
+        }
+      }
+
+      if (!mounted) return;
+
+      // Show dialog to get PR ID
+      prId = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => GitHubPRDialog(
+          taskTitle: _titleController.text.trim(),
+          projectId: widget.projectId,
+          githubRepository: githubRepository,
+        ),
+      );
+
+      if (!mounted) return;
+    }
+
     setState(() => _isLoading = true);
 
     try {
@@ -283,6 +322,11 @@ class _EditTaskDialogState extends State<EditTaskDialog> {
             'timestamp': Timestamp.now(), // Use Timestamp.now() - serverTimestamp() not supported in arrays
           }
         ]);
+      }
+
+      // Add PR ID if provided (when status changed to Review)
+      if (prId != null && prId.isNotEmpty) {
+        updateData['githubPullRequestUrl'] = prId;
       }
 
       // Update document in Firestore with audit logging

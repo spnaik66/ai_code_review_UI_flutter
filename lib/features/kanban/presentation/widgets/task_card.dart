@@ -12,11 +12,13 @@ import 'package:intl/intl.dart';
 class TaskCard extends StatefulWidget {
   final TaskModel task;
   final bool isUpdating; // Show loading overlay when status is being updated
+  final String? projectId; // Project ID for passing to edit dialog
 
   const TaskCard({
     super.key, 
     required this.task,
     this.isUpdating = false,
+    this.projectId,
   });
 
   @override
@@ -126,7 +128,13 @@ class _TaskCardState extends State<TaskCard> {
       children: [
         InkWell(
           onTap: () {
-            showDialog(context: context, builder: (c) => EditTaskDialog(task: widget.task));
+            showDialog(
+              context: context,
+              builder: (c) => EditTaskDialog(
+                task: widget.task,
+                projectId: widget.projectId,
+              ),
+            );
           },
           child: GlassmorphicContainer(
         width: 330,

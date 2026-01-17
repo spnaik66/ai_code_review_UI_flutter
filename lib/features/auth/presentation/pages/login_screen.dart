@@ -15,6 +15,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _usernameController = TextEditingController();
+  final _githubUsernameController = TextEditingController();
   bool _isRegistering = false;
   String? _errorMessage;
 
@@ -23,6 +24,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _usernameController.dispose();
+    _githubUsernameController.dispose();
     super.dispose();
   }
 
@@ -33,7 +35,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
-    final username = _usernameController.text.trim();
+    final codename = _usernameController.text.trim();
+    final githubUsername = _githubUsernameController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
       setState(() {
@@ -42,16 +45,23 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    if (_isRegistering && username.isEmpty) {
+    if (_isRegistering && codename.isEmpty) {
       setState(() {
-        _errorMessage = "IDENTITY REQUIRED";
+        _errorMessage = "CODENAME REQUIRED";
+      });
+      return;
+    }
+
+    if (_isRegistering && githubUsername.isEmpty) {
+      setState(() {
+        _errorMessage = "GITHUB USERNAME REQUIRED";
       });
       return;
     }
 
     try {
       if (_isRegistering) {
-        await AuthService().register(email, password, username);
+        await AuthService().register(email, password, codename, githubUsername);
       } else {
         await AuthService().signIn(email, password);
       }
@@ -85,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: SingleChildScrollView(
               child: GlassmorphicContainer(
                 width: 400,
-                height: _isRegistering ? 700 : 600, // Increased height for safety
+                height: _isRegistering ? 750 : 600, // Increased height for GitHub username field
                 borderRadius: 1.0,
                 blur: 20,
                 alignment: Alignment.center,
@@ -158,6 +168,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       if (_isRegistering)
                         _buildTextField("CODENAME", _usernameController, false),
                       if (_isRegistering) const SizedBox(height: 15),
+                      if (_isRegistering)
+                        _buildTextField("GITHUB USERNAME", _githubUsernameController, false),
+                      if (_isRegistering) const SizedBox(height: 15),
 
                       _buildTextField("NEURAL LINK (EMAIL)", _emailController, false),
                       const SizedBox(height: 15),
@@ -179,6 +192,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           setState(() {
                             _isRegistering = !_isRegistering;
                             _errorMessage = null;
+                            // Clear form fields when toggling
+                            if (!_isRegistering) {
+                              _usernameController.clear();
+                              _githubUsernameController.clear();
+                            }
                           });
                         },
                         child: Text(

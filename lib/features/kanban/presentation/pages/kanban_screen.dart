@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cyberpunk/core/theme/app_theme.dart';
 import 'package:cyberpunk/features/kanban/data/models/task_model.dart';
 import 'package:cyberpunk/features/kanban/presentation/widgets/add_task_dialog.dart';
+import 'package:cyberpunk/features/kanban/presentation/widgets/github_pr_dialog.dart';
 import 'package:cyberpunk/features/kanban/presentation/widgets/task_card.dart';
 import 'package:flutter/material.dart';
 import 'package:drag_and_drop_lists/drag_and_drop_lists.dart';
@@ -10,7 +11,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:cyberpunk/core/utils/status_colors.dart';
 
 class KanbanScreen extends StatefulWidget {
-  const KanbanScreen({super.key});
+  final String? projectId;
+  final String? projectName;
+
+  const KanbanScreen({super.key, this.projectId, this.projectName});
 
   @override
   State<KanbanScreen> createState() => _KanbanScreenState();
@@ -25,10 +29,20 @@ class _KanbanScreenState extends State<KanbanScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Build query - filter by projectId if provided
+    Query query = FirebaseFirestore.instance.collection('tasks');
+    if (widget.projectId != null) {
+      query = query.where('projectId', isEqualTo: widget.projectId);
+    }
+    query = query.orderBy('createdAt', descending: true);
+
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: Text("Mojo Head", style: AppTheme.darkTheme.textTheme.displayLarge),
+        title: Text(
+          widget.projectName?.toUpperCase() ?? "MOJO HEAD",
+          style: AppTheme.darkTheme.textTheme.displayLarge,
+        ),
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
@@ -37,7 +51,7 @@ class _KanbanScreenState extends State<KanbanScreen> {
             icon: const Icon(Icons.add_box_outlined, color: AppTheme.neonGreen),
             onPressed: () => showDialog(
               context: context, 
-              builder: (c) => const AddTaskDialog()
+              builder: (c) => AddTaskDialog(projectId: widget.projectId)
             ),
           )
         ],
@@ -46,10 +60,7 @@ class _KanbanScreenState extends State<KanbanScreen> {
         color: Colors.transparent, // Transparent to show Dashboard background
         child: SafeArea(
           child: StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
-                .collection('tasks')
-                .orderBy('createdAt', descending: true)
-                .snapshots(),
+            stream: query.snapshots(),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
@@ -146,6 +157,7 @@ class _KanbanScreenState extends State<KanbanScreen> {
             child: TaskCard(
               task: task,
               isUpdating: _updatingTaskIds.contains(task.id),
+              projectId: widget.projectId,
             ),
           );
         }).toList(),
@@ -182,38 +194,108 @@ class _KanbanScreenState extends State<KanbanScreen> {
     // Capture ScaffoldMessenger before async operation (avoid BuildContext across async gap)
     final scaffoldMessenger = ScaffoldMessenger.of(context);
 
-    // STEP 3: Optimistic UI Update - mark as updating
+    // STEP 3: If moving to Review, show GitHub PR dialog first
+    if (newStatus == 'Review') {
+      _showPRDialogAndUpdate(context, taskToMove, newStatus, scaffoldMessenger);
+    } else {
+      // STEP 4: For other status changes, update directly
+      _updateTaskStatus(taskToMove.id, newStatus, scaffoldMessenger, null);
+    }
+  }
+
+  void _showPRDialogAndUpdate(
+    BuildContext context,
+    TaskModel task,
+    String newStatus,
+    ScaffoldMessengerState scaffoldMessenger,
+  ) async {
+    // Ensure context is still valid
+    if (!mounted) return;
+
+    // Fetch project's GitHub repository if projectId is available
+    String? githubRepository;
+    if (widget.projectId != null) {
+      try {
+        final projectDoc = await FirebaseFirestore.instance
+            .collection('projects')
+            .doc(widget.projectId)
+            .get();
+        
+        if (projectDoc.exists) {
+          final projectData = projectDoc.data();
+          githubRepository = projectData?['githubRepository'] as String?;
+        }
+      } catch (e) {
+        // If error fetching project, continue without repository
+      }
+    }
+
+    // Ensure context is still valid after async operation
+    if (!mounted) return;
+
+    // Show dialog to get PR ID
+    final prId = await showDialog<String>(
+      context: context,
+      barrierDismissible: false, // Prevent dismissing by tapping outside
+      builder: (dialogContext) => GitHubPRDialog(
+        taskTitle: task.title,
+        projectId: widget.projectId,
+        githubRepository: githubRepository,
+      ),
+    );
+
+    // Update task status with PR ID (prId can be null if skipped)
+    if (mounted) {
+      _updateTaskStatus(task.id, newStatus, scaffoldMessenger, prId);
+    }
+  }
+
+  void _updateTaskStatus(
+    String taskId,
+    String newStatus,
+    ScaffoldMessengerState scaffoldMessenger,
+    String? prId,
+  ) {
+    // Mark as updating
     setState(() {
-      _updatingTaskIds.add(taskToMove.id);
+      _updatingTaskIds.add(taskId);
     });
 
-    // STEP 4: Update Firestore with audit logging (async)
+    // Prepare update data
+    final updateData = <String, dynamic>{
+      'status': newStatus,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'statusHistory': FieldValue.arrayUnion([
+        {
+          'status': newStatus,
+          'timestamp': Timestamp.now(),
+        }
+      ]),
+    };
+
+    // Add PR ID if provided (and not empty)
+    if (prId != null && prId.isNotEmpty) {
+      updateData['githubPullRequestUrl'] = prId; // Store PR ID in the existing field
+    }
+
+    // Update Firestore with audit logging (async)
     FirebaseFirestore.instance
         .collection('tasks')
-        .doc(taskToMove.id)
-        .update({
-          'status': newStatus,
-          'updatedAt': FieldValue.serverTimestamp(), // Track when moved
-          'statusHistory': FieldValue.arrayUnion([
-            {
-              'status': newStatus,
-              'timestamp': Timestamp.now(), // Use Timestamp.now() - serverTimestamp() not supported in arrays
-            }
-          ]), // Append to history without overwriting
-        })
+        .doc(taskId)
+        .update(updateData)
         .then((_) {
-          // STEP 5: Success - remove loading indicator
+          // Success - remove loading indicator
           if (mounted) {
             setState(() {
-              _updatingTaskIds.remove(taskToMove.id);
+              _updatingTaskIds.remove(taskId);
             });
           }
         })
         .catchError((error) {
-          // STEP 6: Error - show feedback and remove loading
+          // Error - show feedback and remove loading
           if (mounted) {
             setState(() {
-              _updatingTaskIds.remove(taskToMove.id);
+              _updatingTaskIds.remove(taskId);
             });
             
             scaffoldMessenger.showSnackBar(

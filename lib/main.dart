@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   bool firebaseInitialized = false;
   try {
     await Firebase.initializeApp(
@@ -18,13 +18,13 @@ void main() async {
   } catch (e) {
     print("Firebase initialization failed: $e. Entering DEMO MODE.");
   }
-  
+
   runApp(MyApp(firebaseInitialized: firebaseInitialized));
 }
 
 class MyApp extends StatelessWidget {
   final bool firebaseInitialized;
-  
+
   const MyApp({super.key, required this.firebaseInitialized});
 
   @override
@@ -39,7 +39,7 @@ class MyApp extends StatelessWidget {
         routerConfig: appRouter.router,
       );
     }
-    
+
     // Fallback for Demo Mode (No Auth, No Router redirects)
     return MaterialApp(
       title: 'Mojo Head',
